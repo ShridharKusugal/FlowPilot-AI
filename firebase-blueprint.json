@@ -1,0 +1,423 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Private user account with RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["employee", "department_manager", "finance_manager", "procurement_officer", "director", "administrator"] },
+        "departmentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "departmentId", "active", "createdAt", "updatedAt"]
+    },
+    "UserDirectory": {
+      "title": "UserDirectory",
+      "description": "Non-PII directory record for task assignment and org visibility.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["employee", "department_manager", "finance_manager", "procurement_officer", "director", "administrator"] },
+        "departmentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "isDemo": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "departmentId", "active", "updatedAt"]
+    },
+    "OrgSettings": {
+      "title": "OrgSettings",
+      "description": "Organisation-wide settings and demo seeding sentinel.",
+      "type": "object",
+      "properties": {
+        "orgName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "currency": { "type": "string", "enum": ["INR", "USD", "EUR", "GBP"] },
+        "slaDefaultHours": { "type": "number" },
+        "demoSeeded": { "type": "boolean" },
+        "autoEscalate": { "type": "boolean" },
+        "requireVendorVerification": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgName", "currency", "slaDefaultHours", "demoSeeded", "updatedAt"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Organisational department and budget ledger.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "code": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "headName": { "type": "string", "maxLength": 120 },
+        "headUid": { "type": "string", "maxLength": 128 },
+        "allocatedBudget": { "type": "number" },
+        "reservedBudget": { "type": "number" },
+        "spentBudget": { "type": "number" },
+        "slaHours": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "code", "allocatedBudget", "reservedBudget", "spentBudget", "slaHours", "active", "createdAt", "updatedAt"]
+    },
+    "Policy": {
+      "title": "Policy",
+      "description": "Organisational governance policy used by RAG and deterministic rule engine.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 4000 },
+        "excerpt": { "type": "string", "maxLength": 600 },
+        "ruleType": { "type": "string", "enum": ["budget_threshold", "vendor_verification", "budget_check", "po_approval_gate", "sla_escalation", "custom"] },
+        "thresholdMin": { "type": "number" },
+        "thresholdMax": { "type": "number" },
+        "requiredRoles": { "type": "array", "description": "Roles required for approval (max 6)." },
+        "version": { "type": "number" },
+        "active": { "type": "boolean" },
+        "documentName": { "type": "string", "maxLength": 200 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "title", "category", "description", "ruleType", "version", "active", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "PolicyVersion": {
+      "title": "PolicyVersion",
+      "description": "Immutable version snapshot of a policy document.",
+      "type": "object",
+      "properties": {
+        "policyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 30 },
+        "version": { "type": "number" },
+        "title": { "type": "string", "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "changedByUid": { "type": "string", "maxLength": 128 },
+        "changedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["policyId", "code", "version", "title", "description", "changedByUid", "createdAt"]
+    },
+    "PolicyEvaluation": {
+      "title": "PolicyEvaluation",
+      "description": "Deterministic policy evaluation linked to a request.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "policyId": { "type": "string", "maxLength": 128 },
+        "policyCode": { "type": "string", "maxLength": 30 },
+        "policyTitle": { "type": "string", "maxLength": 180 },
+        "result": { "type": "string", "enum": ["pass", "fail", "warning", "info"] },
+        "reason": { "type": "string", "maxLength": 1000 },
+        "evidence": { "type": "string", "maxLength": 1000 },
+        "evaluatedBy": { "type": "string", "maxLength": 120 },
+        "evaluatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "policyCode", "result", "reason", "evaluatedBy", "evaluatedByUid", "createdAt"]
+    },
+    "Vendor": {
+      "title": "Vendor",
+      "description": "Vendor registry for procurement operations.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "category": { "type": "string", "maxLength": 80 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "contactEmail": { "type": "string", "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending", "rejected"] },
+        "registrationStatus": { "type": "string", "enum": ["registered", "unregistered"] },
+        "active": { "type": "boolean" },
+        "rating": { "type": "number" },
+        "totalOrders": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "name", "category", "verificationStatus", "registrationStatus", "active", "rating", "createdAt", "updatedAt"]
+    },
+    "VendorQuotation": {
+      "title": "VendorQuotation",
+      "description": "Quotation submitted by a vendor for a procurement request.",
+      "type": "object",
+      "properties": {
+        "vendorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vendorName": { "type": "string", "maxLength": 150 },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "itemSummary": { "type": "string", "maxLength": 500 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "deliveryDays": { "type": "number" },
+        "selected": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["received", "shortlisted", "selected", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vendorId", "vendorName", "requestId", "amount", "deliveryDays", "selected", "status", "createdAt"]
+    },
+    "BusinessRequest": {
+      "title": "BusinessRequest",
+      "description": "Employee business request transformed from natural language or form.",
+      "type": "object",
+      "properties": {
+        "requestNumber": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "rawText": { "type": "string", "maxLength": 4000 },
+        "requestType": { "type": "string", "enum": ["procurement", "it_access", "software_license", "travel", "hiring", "facilities", "vendor_onboarding", "other"] },
+        "departmentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "departmentName": { "type": "string", "maxLength": 100 },
+        "requesterUid": { "type": "string", "maxLength": 128 },
+        "requesterName": { "type": "string", "maxLength": 120 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "status": { "type": "string", "enum": ["draft", "submitted", "in_review", "awaiting_approval", "in_progress", "completed", "rejected", "blocked", "escalated", "clarification_needed"] },
+        "estimatedCost": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "quantity": { "type": "number" },
+        "itemSpecs": { "type": "string", "maxLength": 1000 },
+        "requiredDate": { "type": "string", "maxLength": 40 },
+        "justification": { "type": "string", "maxLength": 1500 },
+        "preferredVendorId": { "type": "string", "maxLength": 128 },
+        "missingInfo": { "type": "array" },
+        "aiExtracted": { "type": "boolean" },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "slaDeadline": { "type": "string", "maxLength": 50 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestNumber", "title", "requestType", "departmentId", "requesterUid", "requesterName", "priority", "status", "estimatedCost", "currency", "createdAt", "updatedAt"]
+    },
+    "Workflow": {
+      "title": "Workflow",
+      "description": "Executable workflow instance generated from a validated request.",
+      "type": "object",
+      "properties": {
+        "workflowNumber": { "type": "string", "maxLength": 40 },
+        "requestId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestNumber": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 200 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "active", "awaiting_approval", "completed", "blocked", "rejected", "escalated"] },
+        "currentStage": { "type": "string", "maxLength": 120 },
+        "totalTasks": { "type": "number" },
+        "completedTasks": { "type": "number" },
+        "slaDeadline": { "type": "string", "maxLength": 50 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workflowNumber", "requestId", "name", "departmentId", "ownerUid", "status", "totalTasks", "completedTasks", "createdAt", "updatedAt"]
+    },
+    "WorkflowTask": {
+      "title": "WorkflowTask",
+      "description": "Individual node inside a workflow DAG.",
+      "type": "object",
+      "properties": {
+        "workflowId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "key": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "taskType": { "type": "string", "enum": ["automated", "human_approval", "department_task"] },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "assignedRole": { "type": "string", "maxLength": 60 },
+        "assigneeUid": { "type": "string", "maxLength": 128 },
+        "assigneeName": { "type": "string", "maxLength": 120 },
+        "dependencies": { "type": "array" },
+        "status": { "type": "string", "enum": ["pending", "active", "awaiting_approval", "completed", "blocked", "rejected", "escalated", "skipped", "cancelled"] },
+        "expectedHours": { "type": "number" },
+        "actualHours": { "type": "number" },
+        "slaDeadline": { "type": "string", "maxLength": 50 },
+        "policyRefs": { "type": "array" },
+        "executionResult": { "type": "string", "maxLength": 1500 },
+        "order": { "type": "number" },
+        "posX": { "type": "number" },
+        "posY": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workflowId", "requestId", "key", "title", "taskType", "departmentId", "assignedRole", "status", "expectedHours", "order", "createdAt", "updatedAt"]
+    },
+    "Approval": {
+      "title": "Approval",
+      "description": "Human approval gate record linked to a workflow task.",
+      "type": "object",
+      "properties": {
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "requestNumber": { "type": "string", "maxLength": 40 },
+        "requestTitle": { "type": "string", "maxLength": 200 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "requesterUid": { "type": "string", "maxLength": 128 },
+        "estimatedCost": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "requiredRole": { "type": "string", "maxLength": 60 },
+        "stageName": { "type": "string", "maxLength": 120 },
+        "stageOrder": { "type": "number" },
+        "status": { "type": "string", "enum": ["locked", "pending", "approved", "rejected", "clarification_requested"] },
+        "policyRefs": { "type": "array" },
+        "approverUid": { "type": "string", "maxLength": 128 },
+        "approverName": { "type": "string", "maxLength": 120 },
+        "decisionComment": { "type": "string", "maxLength": 1000 },
+        "previousState": { "type": "string", "maxLength": 60 },
+        "newState": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workflowId", "taskId", "requestId", "requiredRole", "stageName", "status", "createdAt", "updatedAt"]
+    },
+    "PurchaseOrder": {
+      "title": "PurchaseOrder",
+      "description": "Simulated purchase order issued only after required approvals.",
+      "type": "object",
+      "properties": {
+        "poNumber": { "type": "string", "maxLength": 40 },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "vendorId": { "type": "string", "maxLength": 128 },
+        "vendorName": { "type": "string", "maxLength": 150 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "totalAmount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "itemsSummary": { "type": "string", "maxLength": 1000 },
+        "approvedBySummary": { "type": "string", "maxLength": 500 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["issued", "fulfilled", "cancelled"] },
+        "issuedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["poNumber", "requestId", "workflowId", "vendorId", "vendorName", "totalAmount", "idempotencyKey", "status", "issuedByUid", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification generated by workflow execution.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "recipientRole": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 600 },
+        "type": { "type": "string", "enum": ["info", "approval", "warning", "success", "error"] },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "title", "message", "type", "read", "createdAt"]
+    },
+    "ExecutionLog": {
+      "title": "ExecutionLog",
+      "description": "Immutable audit trail event for workflow execution.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "maxLength": 128 },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "eventType": { "type": "string", "maxLength": 80 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 60 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "previousState": { "type": "string", "maxLength": 80 },
+        "newState": { "type": "string", "maxLength": 80 },
+        "policyRef": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventType", "actorUid", "actorName", "description", "createdAt"]
+    },
+    "Bottleneck": {
+      "title": "Bottleneck",
+      "description": "Process intelligence bottleneck detected from actual execution records.",
+      "type": "object",
+      "properties": {
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "taskTitle": { "type": "string", "maxLength": 160 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "expectedHours": { "type": "number" },
+        "actualHours": { "type": "number" },
+        "delayHours": { "type": "number" },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "explanation": { "type": "string", "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["open", "investigating", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["taskTitle", "departmentId", "expectedHours", "actualHours", "delayHours", "severity", "explanation", "status", "createdAt"]
+    },
+    "Recommendation": {
+      "title": "Recommendation",
+      "description": "Evidence-based process improvement recommendation.",
+      "type": "object",
+      "properties": {
+        "bottleneckId": { "type": "string", "maxLength": 128 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "evidence": { "type": "string", "maxLength": 1200 },
+        "recommendation": { "type": "string", "maxLength": 1500 },
+        "impactEstimate": { "type": "string", "maxLength": 200 },
+        "source": { "type": "string", "enum": ["rule_engine", "ai_analysis"] },
+        "status": { "type": "string", "enum": ["open", "acknowledged", "implemented"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "evidence", "recommendation", "source", "status", "createdAt"]
+    },
+    "WorkflowTemplate": {
+      "title": "WorkflowTemplate",
+      "description": "Configurable workflow template for automated workflow generation.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "requestType": { "type": "string", "maxLength": 60 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 600 },
+        "stagesCount": { "type": "number" },
+        "slaHours": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "requestType", "stagesCount", "slaHours", "active", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": { "$ref": "#/entities/User" }, "description": "Private user records with PII (email) and role." },
+    "/user_directory/{uid}": { "schema": { "$ref": "#/entities/UserDirectory" }, "description": "Non-PII team directory." },
+    "/org_settings/{settingId}": { "schema": { "$ref": "#/entities/OrgSettings" }, "description": "Organisation configuration." },
+    "/departments/{deptId}": { "schema": { "$ref": "#/entities/Department" }, "description": "Department records and budget ledgers." },
+    "/policies/{policyId}": { "schema": { "$ref": "#/entities/Policy" }, "description": "Governance policies." },
+    "/policy_versions/{versionId}": { "schema": { "$ref": "#/entities/PolicyVersion" }, "description": "Immutable policy version history." },
+    "/policy_evaluations/{evalId}": { "schema": { "$ref": "#/entities/PolicyEvaluation" }, "description": "Immutable policy evaluations." },
+    "/vendors/{vendorId}": { "schema": { "$ref": "#/entities/Vendor" }, "description": "Vendor database." },
+    "/vendor_quotations/{quoteId}": { "schema": { "$ref": "#/entities/VendorQuotation" }, "description": "Vendor quotations." },
+    "/requests/{requestId}": { "schema": { "$ref": "#/entities/BusinessRequest" }, "description": "Employee business requests." },
+    "/workflows/{workflowId}": { "schema": { "$ref": "#/entities/Workflow" }, "description": "Generated workflow instances." },
+    "/workflow_tasks/{taskId}": { "schema": { "$ref": "#/entities/WorkflowTask" }, "description": "Workflow DAG tasks." },
+    "/approvals/{approvalId}": { "schema": { "$ref": "#/entities/Approval" }, "description": "Human approval checkpoints." },
+    "/purchase_orders/{poId}": { "schema": { "$ref": "#/entities/PurchaseOrder" }, "description": "Simulated purchase orders." },
+    "/notifications/{notifId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "In-app notifications." },
+    "/execution_logs/{logId}": { "schema": { "$ref": "#/entities/ExecutionLog" }, "description": "Immutable execution audit logs." },
+    "/bottlenecks/{bottleneckId}": { "schema": { "$ref": "#/entities/Bottleneck" }, "description": "Detected bottlenecks." },
+    "/recommendations/{recId}": { "schema": { "$ref": "#/entities/Recommendation" }, "description": "Evidence-based recommendations." },
+    "/workflow_templates/{templateId}": { "schema": { "$ref": "#/entities/WorkflowTemplate" }, "description": "Workflow templates." }
+  }
+}

@@ -1,0 +1,743 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Core Helper Primitives ----------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptNum(data, field) {
+      return !(field in data) || data[field] == null || data[field] is number;
+    }
+
+    function isOptBool(data, field) {
+      return !(field in data) || data[field] == null || data[field] is bool;
+    }
+
+    function isOptList(data, field, maxSize) {
+      return !(field in data)
+        || data[field] == null
+        || (
+          data[field] is list
+          && data[field].size() <= maxSize
+          && (data[field].size() == 0 || data[field][0] is string)
+        );
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'shridharkusugal0@gmail.com';
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(userDocPath(request.auth.uid));
+    }
+
+    function currentUserRole() {
+      return hasUserDoc() ? get(userDocPath(request.auth.uid)).data.role : 'employee';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isVerified() && currentUserRole() == 'administrator');
+    }
+
+    function hasRole(r) {
+      return isVerified() && (currentUserRole() == r || isAdmin());
+    }
+
+    function isPrivileged() {
+      return isAdmin() || (isVerified() && currentUserRole() in ['director', 'finance_manager', 'procurement_officer', 'department_manager']);
+    }
+
+    function isProcurementReader() {
+      return isAdmin() || (isVerified() && currentUserRole() in ['director', 'finance_manager', 'procurement_officer']);
+    }
+
+    function isValidRole(r) {
+      return r in ['employee', 'department_manager', 'finance_manager', 'procurement_officer', 'director', 'administrator'];
+    }
+
+    function ownsParentRequest(requestId) {
+      return isValidId(requestId)
+        && exists(/databases/$(database)/documents/requests/$(requestId))
+        && get(/databases/$(database)/documents/requests/$(requestId)).data.requesterUid == request.auth.uid;
+    }
+
+    function ownsParentWorkflow(workflowId) {
+      return isValidId(workflowId)
+        && exists(/databases/$(database)/documents/workflows/$(workflowId))
+        && get(/databases/$(database)/documents/workflows/$(workflowId)).data.ownerUid == request.auth.uid;
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'departmentId', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'departmentId', 'title', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isStr(data.email, 3, 200)
+        && isStr(data.displayName, 1, 120)
+        && isValidRole(data.role)
+        && isValidId(data.departmentId)
+        && isOptStr(data, 'title', 120)
+        && data.active is bool
+        && isStr(data.createdAt, 10, 40)
+        && isStr(data.updatedAt, 10, 40);
+    }
+
+    function isValidUserDirectory(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'departmentId', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'departmentId', 'title', 'active', 'isDemo', 'updatedAt'])
+        && isValidId(data.uid)
+        && isStr(data.displayName, 1, 120)
+        && isValidRole(data.role)
+        && isValidId(data.departmentId)
+        && isOptStr(data, 'title', 120)
+        && data.active is bool
+        && isOptBool(data, 'isDemo')
+        && isStr(data.updatedAt, 10, 40);
+    }
+
+    function isValidOrgSettings(data) {
+      return data.keys().hasAll(['orgName', 'currency', 'slaDefaultHours', 'demoSeeded', 'updatedAt'])
+        && data.keys().hasOnly(['orgName', 'tagline', 'currency', 'slaDefaultHours', 'demoSeeded', 'autoEscalate', 'requireVendorVerification', 'updatedAt'])
+        && isStr(data.orgName, 1, 120)
+        && isOptStr(data, 'tagline', 200)
+        && data.currency in ['INR', 'USD', 'EUR', 'GBP']
+        && data.slaDefaultHours is number && data.slaDefaultHours >= 1 && data.slaDefaultHours <= 720
+        && data.demoSeeded is bool
+        && isOptBool(data, 'autoEscalate')
+        && isOptBool(data, 'requireVendorVerification')
+        && isStr(data.updatedAt, 10, 40);
+    }
+
+    function isValidDepartment(data) {
+      return data.keys().hasAll(['name', 'code', 'allocatedBudget', 'reservedBudget', 'spentBudget', 'slaHours', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'code', 'headName', 'headUid', 'allocatedBudget', 'reservedBudget', 'spentBudget', 'slaHours', 'active', 'createdAt', 'updatedAt'])
+        && isStr(data.name, 1, 100)
+        && isStr(data.code, 2, 20)
+        && isOptStr(data, 'headName', 120)
+        && isOptStr(data, 'headUid', 128)
+        && data.allocatedBudget is number && data.allocatedBudget >= 0
+        && data.reservedBudget is number && data.reservedBudget >= 0
+        && data.spentBudget is number && data.spentBudget >= 0
+        && data.slaHours is number && data.slaHours >= 1 && data.slaHours <= 720
+        && data.active is bool
+        && isStr(data.createdAt, 10, 40)
+        && isStr(data.updatedAt, 10, 40);
+    }
+
+    function isValidPolicy(data) {
+      return data.keys().hasAll(['code', 'title', 'category', 'description', 'ruleType', 'version', 'active', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'title', 'category', 'description', 'excerpt', 'ruleType', 'thresholdMin', 'thresholdMax', 'requiredRoles', 'version', 'active', 'documentName', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isStr(data.code, 3, 30)
+        && isStr(data.title, 3, 180)
+        && isStr(data.category, 2, 80)
+        && isStr(data.description, 5, 4000)
+        && isOptStr(data, 'excerpt', 600)
+        && data.ruleType in ['budget_threshold', 'vendor_verification', 'budget_check', 'po_approval_gate', 'sla_escalation', 'custom']
+        && isOptNum(data, 'thresholdMin')
+        && isOptNum(data, 'thresholdMax')
+        && isOptList(data, 'requiredRoles', 6)
+        && data.version is number && data.version >= 1
+        && data.active is bool
+        && isOptStr(data, 'documentName', 200)
+        && isStr(data.createdByUid, 1, 128)
+        && isStr(data.createdAt, 10, 40)
+        && isStr(data.updatedAt, 10, 40);
+    }
+
+    function isValidPolicyVersion(data) {
+      return data.keys().hasAll(['policyId', 'code', 'version', 'title', 'description', 'changedByUid', 'createdAt'])
+        && data.keys().hasOnly(['policyId', 'code', 'version', 'title', 'description', 'changedByUid', 'changedByName', 'createdAt'])
+        && isValidId(data.policyId)
+        && isStr(data.code, 3, 30)
+        && data.version is number && data.version >= 1
+        && isStr(data.title, 3, 180)
+        && isStr(data.description, 1, 4000)
+        && isStr(data.changedByUid, 1, 128)
+        && isOptStr(data, 'changedByName', 120)
+        && isStr(data.createdAt, 10, 40);
+    }
+
+    function isValidPolicyEvaluation(data) {
+      return data.keys().hasAll(['requestId', 'policyCode', 'result', 'reason', 'evaluatedBy', 'evaluatedByUid', 'createdAt'])
+        && data.keys().hasOnly(['requestId', 'ownerUid', 'policyId', 'policyCode', 'policyTitle', 'result', 'reason', 'evidence', 'evaluatedBy', 'evaluatedByUid', 'createdAt'])
+        && isValidId(data.requestId)
+        && isOptStr(data, 'ownerUid', 128)
+        && isOptStr(data, 'policyId', 128)
+        && isStr(data.policyCode, 3, 30)
+        && isOptStr(data, 'policyTitle', 180)
+        && data.result in ['pass', 'fail', 'warning', 'info']
+        && isStr(data.reason, 1, 1000)
+        && isOptStr(data, 'evidence', 1000)
+        && isStr(data.evaluatedBy, 1, 120)
+        && isStr(data.evaluatedByUid, 1, 128)
+        && isStr(data.createdAt, 10, 40);
+    }
+
+    function isValidVendor(data) {
+      return data.keys().hasAll(['code', 'name', 'category', 'verificationStatus', 'registrationStatus', 'active', 'rating', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'name', 'category', 'contactName', 'contactEmail', 'phone', 'verificationStatus', 'registrationStatus', 'active', 'rating', 'totalOrders', 'notes', 'createdAt', 'updatedAt'])
+        && isStr(data.code, 2, 40)
+        && isStr(data.name, 2, 150)
+        && isStr(data.category, 2, 80)
+        && isOptStr(data, 'contactName', 120)
+        && isOptStr(data, 'contactEmail', 180)
+        && isOptStr(data, 'phone', 40)
+        && data.verificationStatus in ['verified', 'pending', 'rejected']
+        && data.registrationStatus in ['registered', 'unregistered']
+        && data.active is bool
+        && data.rating is number && data.rating >= 0 && data.rating <= 5
+        && isOptNum(data, 'totalOrders')
+        && isOptStr(data, 'notes', 1000)
+        && isStr(data.createdAt, 10, 40)
+        && isStr(data.updatedAt, 10, 40);
+    }
+
+    function isValidVendorQuotation(data) {
+      return data.keys().hasAll(['vendorId', 'vendorName', 'requestId', 'amount', 'deliveryDays', 'selected', 'status', 'createdAt'])
+        && data.keys().hasOnly(['vendorId', 'vendorName', 'requestId', 'ownerUid', 'itemSummary', 'amount', 'currency', 'deliveryDays', 'selected', 'status', 'createdAt'])
+        && isValidId(data.vendorId)
+        && isStr(data.vendorName, 1, 150)
+        && isValidId(data.requestId)
+        && isOptStr(data, 'ownerUid', 128)
+        && isOptStr(data, 'itemSummary', 500)
+        && data.amount is number && data.amount >= 0
+        && isOptStr(data, 'currency', 10)
+        && data.deliveryDays is number && data.deliveryDays >= 0
+        && data.selected is bool
+        && data.status in ['received', 'shortlisted', 'selected', 'rejected']
+        && isStr(data.createdAt, 10, 40);
+    }
+
+    function isValidRequest(data) {
+      return data.keys().hasAll(['requestNumber', 'title', 'requestType', 'departmentId', 'requesterUid', 'requesterName', 'priority', 'status', 'estimatedCost', 'currency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['requestNumber', 'title', 'description', 'rawText', 'requestType', 'departmentId', 'departmentName', 'requesterUid', 'requesterName', 'priority', 'status', 'estimatedCost', 'currency', 'quantity', 'itemSpecs', 'requiredDate', 'justification', 'preferredVendorId', 'missingInfo', 'aiExtracted', 'workflowId', 'slaDeadline', 'isDemo', 'createdAt', 'updatedAt'])
+        && isStr(data.requestNumber, 3, 40)
+        && isStr(data.title, 3, 200)
+        && isOptStr(data, 'description', 3000)
+        && isOptStr(data, 'rawText', 4000)
+        && data.requestType in ['procurement', 'it_access', 'software_license', 'travel', 'hiring', 'facilities', 'vendor_onboarding', 'other']
+        && isValidId(data.departmentId)
+        && isOptStr(data, 'departmentName', 100)
+        && isStr(data.requesterUid, 1, 128)
+        && isStr(data.requesterName, 1, 120)
+        && data.priority in ['low', 'medium', 'high', 'critical']
+        && data.status in ['draft', 'submitted', 'in_review', 'awaiting_approval', 'in_progress', 'completed', 'rejected', 'blocked', 'escalated', 'clarification_needed']
+        && data.estimatedCost is number && data.estimatedCost >= 0
+        && isStr(data.currency, 3, 10)
+        && isOptNum(data, 'quantity')
+        && isOptStr(data, 'itemSpecs', 1000)
+        && isOptStr(data, 'requiredDate', 40)
+        && isOptStr(data, 'justification', 1500)
+        && isOptStr(data, 'preferredVendorId', 128)
+        && isOptList(data, 'missingInfo', 10)
+        && isOptBool(data, 'aiExtracted')
+        && isOptStr(data, 'workflowId', 128)
+        && isOptStr(data, 'slaDeadline', 50)
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdAt, 10, 40)
+        && isStr(data.updatedAt, 10, 40);
+    }
+
+    function isValidWorkflow(data) {
+      return data.keys().hasAll(['workflowNumber', 'requestId', 'name', 'departmentId', 'ownerUid', 'status', 'totalTasks', 'completedTasks', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['workflowNumber', 'requestId', 'requestNumber', 'name', 'departmentId', 'ownerUid', 'status', 'currentStage', 'totalTasks', 'completedTasks', 'slaDeadline', 'isDemo', 'createdAt', 'updatedAt'])
+        && isStr(data.workflowNumber, 3, 40)
+        && isValidId(data.requestId)
+        && isOptStr(data, 'requestNumber', 40)
+        && isStr(data.name, 2, 200)
+        && isValidId(data.departmentId)
+        && isStr(data.ownerUid, 1, 128)
+        && data.status in ['pending', 'active', 'awaiting_approval', 'completed', 'blocked', 'rejected', 'escalated']
+        && isOptStr(data, 'currentStage', 120)
+        && data.totalTasks is number && data.totalTasks >= 0
+        && data.completedTasks is number && data.completedTasks >= 0
+        && isOptStr(data, 'slaDeadline', 50)
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdAt, 10, 40)
+        && isStr(data.updatedAt, 10, 40);
+    }
+
+    function isValidWorkflowTask(data) {
+      return data.keys().hasAll(['workflowId', 'requestId', 'key', 'title', 'taskType', 'departmentId', 'assignedRole', 'status', 'expectedHours', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['workflowId', 'requestId', 'ownerUid', 'key', 'title', 'description', 'taskType', 'departmentId', 'assignedRole', 'assigneeUid', 'assigneeName', 'dependencies', 'status', 'expectedHours', 'actualHours', 'slaDeadline', 'policyRefs', 'executionResult', 'order', 'posX', 'posY', 'createdAt', 'updatedAt'])
+        && isValidId(data.workflowId)
+        && isValidId(data.requestId)
+        && isOptStr(data, 'ownerUid', 128)
+        && isStr(data.key, 1, 60)
+        && isStr(data.title, 2, 160)
+        && isOptStr(data, 'description', 1000)
+        && data.taskType in ['automated', 'human_approval', 'department_task']
+        && isValidId(data.departmentId)
+        && isStr(data.assignedRole, 2, 60)
+        && isOptStr(data, 'assigneeUid', 128)
+        && isOptStr(data, 'assigneeName', 120)
+        && isOptList(data, 'dependencies', 8)
+        && data.status in ['pending', 'active', 'awaiting_approval', 'completed', 'blocked', 'rejected', 'escalated', 'skipped', 'cancelled']
+        && data.expectedHours is number && data.expectedHours >= 0
+        && isOptNum(data, 'actualHours')
+        && isOptStr(data, 'slaDeadline', 50)
+        && isOptList(data, 'policyRefs', 6)
+        && isOptStr(data, 'executionResult', 1500)
+        && data.order is number
+        && isOptNum(data, 'posX')
+        && isOptNum(data, 'posY')
+        && isStr(data.createdAt, 10, 40)
+        && isStr(data.updatedAt, 10, 40);
+    }
+
+    function isValidApproval(data) {
+      return data.keys().hasAll(['workflowId', 'taskId', 'requestId', 'requiredRole', 'stageName', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['workflowId', 'taskId', 'requestId', 'requestNumber', 'requestTitle', 'departmentId', 'requesterUid', 'estimatedCost', 'currency', 'requiredRole', 'stageName', 'stageOrder', 'status', 'policyRefs', 'approverUid', 'approverName', 'decisionComment', 'previousState', 'newState', 'createdAt', 'updatedAt'])
+        && isValidId(data.workflowId)
+        && isValidId(data.taskId)
+        && isValidId(data.requestId)
+        && isOptStr(data, 'requestNumber', 40)
+        && isOptStr(data, 'requestTitle', 200)
+        && isOptStr(data, 'departmentId', 128)
+        && isOptStr(data, 'requesterUid', 128)
+        && isOptNum(data, 'estimatedCost')
+        && isOptStr(data, 'currency', 10)
+        && isStr(data.requiredRole, 2, 60)
+        && isStr(data.stageName, 2, 120)
+        && isOptNum(data, 'stageOrder')
+        && data.status in ['locked', 'pending', 'approved', 'rejected', 'clarification_requested']
+        && isOptList(data, 'policyRefs', 6)
+        && isOptStr(data, 'approverUid', 128)
+        && isOptStr(data, 'approverName', 120)
+        && isOptStr(data, 'decisionComment', 1000)
+        && isOptStr(data, 'previousState', 60)
+        && isOptStr(data, 'newState', 60)
+        && isStr(data.createdAt, 10, 40)
+        && isStr(data.updatedAt, 10, 40);
+    }
+
+    function isValidPurchaseOrder(data) {
+      return data.keys().hasAll(['poNumber', 'requestId', 'workflowId', 'vendorId', 'vendorName', 'totalAmount', 'idempotencyKey', 'status', 'issuedByUid', 'createdAt'])
+        && data.keys().hasOnly(['poNumber', 'requestId', 'workflowId', 'ownerUid', 'vendorId', 'vendorName', 'departmentId', 'totalAmount', 'currency', 'itemsSummary', 'approvedBySummary', 'idempotencyKey', 'status', 'issuedByUid', 'createdAt'])
+        && isStr(data.poNumber, 3, 40)
+        && isValidId(data.requestId)
+        && isValidId(data.workflowId)
+        && isOptStr(data, 'ownerUid', 128)
+        && isValidId(data.vendorId)
+        && isStr(data.vendorName, 1, 150)
+        && isOptStr(data, 'departmentId', 128)
+        && data.totalAmount is number && data.totalAmount >= 0
+        && isOptStr(data, 'currency', 10)
+        && isOptStr(data, 'itemsSummary', 1000)
+        && isOptStr(data, 'approvedBySummary', 500)
+        && isStr(data.idempotencyKey, 3, 128)
+        && data.status in ['issued', 'fulfilled', 'cancelled']
+        && isStr(data.issuedByUid, 1, 128)
+        && isStr(data.createdAt, 10, 40);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientUid', 'title', 'message', 'type', 'read', 'createdAt'])
+        && data.keys().hasOnly(['recipientUid', 'recipientRole', 'title', 'message', 'type', 'requestId', 'workflowId', 'read', 'createdAt'])
+        && isStr(data.recipientUid, 1, 128)
+        && isOptStr(data, 'recipientRole', 60)
+        && isStr(data.title, 1, 160)
+        && isStr(data.message, 1, 600)
+        && data.type in ['info', 'approval', 'warning', 'success', 'error']
+        && isOptStr(data, 'requestId', 128)
+        && isOptStr(data, 'workflowId', 128)
+        && data.read is bool
+        && isStr(data.createdAt, 10, 40);
+    }
+
+    function isValidExecutionLog(data) {
+      return data.keys().hasAll(['eventType', 'actorUid', 'actorName', 'description', 'createdAt'])
+        && data.keys().hasOnly(['requestId', 'workflowId', 'taskId', 'ownerUid', 'eventType', 'actorUid', 'actorName', 'actorRole', 'departmentId', 'description', 'previousState', 'newState', 'policyRef', 'createdAt'])
+        && isOptStr(data, 'requestId', 128)
+        && isOptStr(data, 'workflowId', 128)
+        && isOptStr(data, 'taskId', 128)
+        && isOptStr(data, 'ownerUid', 128)
+        && isStr(data.eventType, 2, 80)
+        && isStr(data.actorUid, 1, 128)
+        && isStr(data.actorName, 1, 120)
+        && isOptStr(data, 'actorRole', 60)
+        && isOptStr(data, 'departmentId', 128)
+        && isStr(data.description, 1, 1200)
+        && isOptStr(data, 'previousState', 80)
+        && isOptStr(data, 'newState', 80)
+        && isOptStr(data, 'policyRef', 120)
+        && isStr(data.createdAt, 10, 40);
+    }
+
+    function isValidBottleneck(data) {
+      return data.keys().hasAll(['taskTitle', 'departmentId', 'expectedHours', 'actualHours', 'delayHours', 'severity', 'explanation', 'status', 'createdAt'])
+        && data.keys().hasOnly(['workflowId', 'requestId', 'taskId', 'taskTitle', 'departmentId', 'expectedHours', 'actualHours', 'delayHours', 'severity', 'explanation', 'status', 'createdAt'])
+        && isOptStr(data, 'workflowId', 128)
+        && isOptStr(data, 'requestId', 128)
+        && isOptStr(data, 'taskId', 128)
+        && isStr(data.taskTitle, 2, 160)
+        && isStr(data.departmentId, 1, 128)
+        && data.expectedHours is number && data.expectedHours >= 0
+        && data.actualHours is number && data.actualHours >= 0
+        && data.delayHours is number
+        && data.severity in ['low', 'medium', 'high', 'critical']
+        && isStr(data.explanation, 1, 1200)
+        && data.status in ['open', 'investigating', 'resolved']
+        && isStr(data.createdAt, 10, 40);
+    }
+
+    function isValidRecommendation(data) {
+      return data.keys().hasAll(['title', 'evidence', 'recommendation', 'source', 'status', 'createdAt'])
+        && data.keys().hasOnly(['bottleneckId', 'departmentId', 'title', 'evidence', 'recommendation', 'impactEstimate', 'source', 'status', 'createdAt'])
+        && isOptStr(data, 'bottleneckId', 128)
+        && isOptStr(data, 'departmentId', 128)
+        && isStr(data.title, 2, 200)
+        && isStr(data.evidence, 1, 1200)
+        && isStr(data.recommendation, 1, 1500)
+        && isOptStr(data, 'impactEstimate', 200)
+        && data.source in ['rule_engine', 'ai_analysis']
+        && data.status in ['open', 'acknowledged', 'implemented']
+        && isStr(data.createdAt, 10, 40);
+    }
+
+    function isValidWorkflowTemplate(data) {
+      return data.keys().hasAll(['name', 'requestType', 'stagesCount', 'slaHours', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'requestType', 'departmentId', 'description', 'stagesCount', 'slaHours', 'active', 'createdAt', 'updatedAt'])
+        && isStr(data.name, 2, 160)
+        && isStr(data.requestType, 2, 60)
+        && isOptStr(data, 'departmentId', 128)
+        && isOptStr(data, 'description', 600)
+        && data.stagesCount is number && data.stagesCount >= 1 && data.stagesCount <= 20
+        && data.slaHours is number && data.slaHours >= 1 && data.slaHours <= 720
+        && data.active is bool
+        && isStr(data.createdAt, 10, 40)
+        && isStr(data.updatedAt, 10, 40);
+    }
+
+    // ---------- Collection Rules ----------
+
+    // Private User Profiles (contains email PII)
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(uid) && isValidUser(incoming())
+        && incoming().uid == uid
+        && (
+          isAdmin() ||
+          (request.auth.uid == uid && incoming().role == 'employee') ||
+          (request.auth.uid == uid && isBootstrappedAdmin() && incoming().role == 'administrator')
+        );
+      allow update: if isVerified() && isValidId(uid) && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          (request.auth.uid == uid && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'title', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // Non-PII Team Directory (readable by authenticated org members)
+    match /user_directory/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if isSignedIn();
+      allow create: if isVerified() && isValidId(uid) && isValidUserDirectory(incoming())
+        && (isAdmin() || (request.auth.uid == uid && incoming().uid == uid && incoming().role == 'employee'));
+      allow update: if isVerified() && isValidId(uid) && isValidUserDirectory(incoming())
+        && incoming().uid == existing().uid
+        && (isAdmin() || (request.auth.uid == uid && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'title', 'updatedAt'])));
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // Reference configuration (non-PII, org-read / admin-write)
+    match /org_settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(settingId) && isValidOrgSettings(incoming());
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    match /departments/{deptId} {
+      allow get: if isSignedIn() && isValidId(deptId);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(deptId) && isValidDepartment(incoming());
+      allow update: if isVerified() && isValidId(deptId) && isValidDepartment(incoming())
+        && incoming().createdAt == existing().createdAt
+        && (isAdmin() || (hasRole('finance_manager') && incoming().diff(existing()).affectedKeys().hasOnly(['reservedBudget', 'spentBudget', 'allocatedBudget', 'updatedAt'])));
+      allow delete: if isAdmin() && isValidId(deptId);
+    }
+
+    match /policies/{policyId} {
+      allow get: if isSignedIn() && isValidId(policyId);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(policyId) && isValidPolicy(incoming());
+      allow update: if isAdmin() && isValidId(policyId) && isValidPolicy(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(policyId);
+    }
+
+    match /policy_versions/{versionId} {
+      allow get: if isSignedIn() && isValidId(versionId);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(versionId) && isValidPolicyVersion(incoming());
+      allow update, delete: if false;
+    }
+
+    match /policy_evaluations/{evalId} {
+      allow get: if isSignedIn() && isValidId(evalId)
+        && (isPrivileged() || existing().ownerUid == request.auth.uid || existing().evaluatedByUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isPrivileged() || resource.data.ownerUid == request.auth.uid || resource.data.evaluatedByUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(evalId) && isValidPolicyEvaluation(incoming())
+        && (
+          isAdmin() ||
+          isPrivileged() ||
+          (incoming().evaluatedByUid == request.auth.uid && ownsParentRequest(incoming().requestId))
+        );
+      allow update, delete: if false;
+    }
+
+    // Supplier Registry (contains contact PII — restricted to procurement/finance/director/admin)
+    match /vendors/{vendorId} {
+      allow get: if isProcurementReader() && isValidId(vendorId);
+      allow list: if isProcurementReader();
+      allow create: if isVerified() && isValidId(vendorId) && isValidVendor(incoming())
+        && (isAdmin() || hasRole('procurement_officer'));
+      allow update: if isVerified() && isValidId(vendorId) && isValidVendor(incoming())
+        && incoming().createdAt == existing().createdAt
+        && (isAdmin() || hasRole('procurement_officer'));
+      allow delete: if isAdmin() && isValidId(vendorId);
+    }
+
+    match /vendor_quotations/{quoteId} {
+      allow get: if isSignedIn() && isValidId(quoteId)
+        && (isPrivileged() || existing().ownerUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isPrivileged() || resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(quoteId) && isValidVendorQuotation(incoming())
+        && (isAdmin() || hasRole('procurement_officer') || hasRole('finance_manager'));
+      allow update: if isVerified() && isValidId(quoteId) && isValidVendorQuotation(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().vendorId == existing().vendorId
+        && incoming().requestId == existing().requestId
+        && (isAdmin() || hasRole('procurement_officer') || hasRole('finance_manager'));
+      allow delete: if isAdmin() && isValidId(quoteId);
+    }
+
+    match /requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId)
+        && (isPrivileged() || existing().requesterUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isPrivileged() || resource.data.requesterUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(requestId) && isValidRequest(incoming())
+        && (isAdmin() || incoming().requesterUid == request.auth.uid);
+      allow update: if isVerified() && isValidId(requestId) && isValidRequest(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().requesterUid == existing().requesterUid
+        && incoming().requestNumber == existing().requestNumber
+        && (
+          isAdmin() ||
+          (
+            isPrivileged()
+            && !(existing().status in ['completed', 'rejected'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'priority', 'departmentId', 'departmentName', 'slaDeadline', 'workflowId', 'updatedAt'])
+          ) ||
+          (
+            existing().requesterUid == request.auth.uid
+            && !(existing().status in ['completed', 'rejected'])
+            && incoming().status in ['draft', 'submitted', 'in_review', 'clarification_needed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['description', 'justification', 'itemSpecs', 'requiredDate', 'status', 'missingInfo', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    match /workflows/{workflowId} {
+      allow get: if isSignedIn() && isValidId(workflowId)
+        && (isPrivileged() || existing().ownerUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isPrivileged() || resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(workflowId) && isValidWorkflow(incoming())
+        && (isAdmin() || incoming().ownerUid == request.auth.uid);
+      allow update: if isVerified() && isValidId(workflowId) && isValidWorkflow(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().requestId == existing().requestId
+        && (
+          isAdmin() ||
+          (
+            isPrivileged()
+            && !(existing().status in ['completed', 'rejected'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'totalTasks', 'completedTasks', 'slaDeadline', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(workflowId);
+    }
+
+    match /workflow_tasks/{taskId} {
+      allow get: if isSignedIn() && isValidId(taskId)
+        && (isPrivileged() || existing().ownerUid == request.auth.uid || existing().assigneeUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isPrivileged() || resource.data.ownerUid == request.auth.uid || resource.data.assigneeUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(taskId) && isValidWorkflowTask(incoming())
+        && (
+          isAdmin() ||
+          isPrivileged() ||
+          (incoming().status in ['pending', 'active', 'awaiting_approval', 'blocked'] && ownsParentWorkflow(incoming().workflowId))
+        );
+      allow update: if isVerified() && isValidId(taskId) && isValidWorkflowTask(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().workflowId == existing().workflowId
+        && incoming().requestId == existing().requestId
+        && (
+          isAdmin() ||
+          (
+            isPrivileged()
+            && !(existing().status in ['completed', 'rejected', 'cancelled'])
+          ) ||
+          (
+            existing().assigneeUid == request.auth.uid
+            && !(existing().status in ['completed', 'rejected', 'cancelled'])
+            && incoming().status in ['active', 'awaiting_approval', 'blocked']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'executionResult', 'actualHours', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(taskId);
+    }
+
+    match /approvals/{approvalId} {
+      allow get: if isSignedIn() && isValidId(approvalId)
+        && (isPrivileged() || existing().requesterUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isPrivileged() || resource.data.requesterUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(approvalId) && isValidApproval(incoming())
+        && (
+          isAdmin() ||
+          isPrivileged() ||
+          (incoming().status in ['locked', 'pending'] && ownsParentWorkflow(incoming().workflowId))
+        );
+      allow update: if isVerified() && isValidId(approvalId) && isValidApproval(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().workflowId == existing().workflowId
+        && incoming().requestId == existing().requestId
+        && incoming().requiredRole == existing().requiredRole
+        && incoming().requesterUid == existing().requesterUid
+        && (
+          isAdmin() ||
+          (
+            existing().status in ['locked', 'pending', 'clarification_requested']
+            && existing().requesterUid != request.auth.uid
+            && hasRole(existing().requiredRole)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approverUid', 'approverName', 'decisionComment', 'previousState', 'newState', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(approvalId);
+    }
+
+    match /purchase_orders/{poId} {
+      allow get: if isSignedIn() && isValidId(poId)
+        && (isPrivileged() || existing().ownerUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isPrivileged() || resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(poId) && isValidPurchaseOrder(incoming())
+        && (isAdmin() || hasRole('procurement_officer') || hasRole('finance_manager') || hasRole('director'));
+      allow update: if isVerified() && isValidId(poId) && isValidPurchaseOrder(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().requestId == existing().requestId
+        && incoming().workflowId == existing().workflowId
+        && incoming().issuedByUid == existing().issuedByUid
+        && incoming().idempotencyKey == existing().idempotencyKey
+        && !(existing().status in ['fulfilled', 'cancelled'])
+        && (isAdmin() || hasRole('procurement_officer'));
+      allow delete: if isAdmin() && isValidId(poId);
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId)
+        && (existing().recipientUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (resource.data.recipientUid == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(notifId) && isValidNotification(incoming())
+        && (isAdmin() || isPrivileged() || incoming().recipientUid == request.auth.uid);
+      allow update: if isVerified() && isValidId(notifId) && isValidNotification(incoming())
+        && (existing().recipientUid == request.auth.uid || isAdmin())
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    match /execution_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId)
+        && (isPrivileged() || existing().ownerUid == request.auth.uid || existing().actorUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (isPrivileged() || resource.data.ownerUid == request.auth.uid || resource.data.actorUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(logId) && isValidExecutionLog(incoming())
+        && (
+          isAdmin() ||
+          isPrivileged() ||
+          (incoming().actorUid == request.auth.uid && (!('requestId' in incoming()) || ownsParentRequest(incoming().requestId)))
+        );
+      allow update, delete: if false;
+    }
+
+    match /bottlenecks/{bottleneckId} {
+      allow get: if isPrivileged() && isValidId(bottleneckId);
+      allow list: if isPrivileged();
+      allow create: if isVerified() && isValidId(bottleneckId) && isValidBottleneck(incoming()) && isPrivileged();
+      allow update: if isVerified() && isValidId(bottleneckId) && isValidBottleneck(incoming())
+        && incoming().createdAt == existing().createdAt
+        && isPrivileged();
+      allow delete: if isAdmin() && isValidId(bottleneckId);
+    }
+
+    match /recommendations/{recId} {
+      allow get: if isPrivileged() && isValidId(recId);
+      allow list: if isPrivileged();
+      allow create: if isVerified() && isValidId(recId) && isValidRecommendation(incoming()) && isPrivileged();
+      allow update: if isVerified() && isValidId(recId) && isValidRecommendation(incoming())
+        && incoming().createdAt == existing().createdAt
+        && isPrivileged();
+      allow delete: if isAdmin() && isValidId(recId);
+    }
+
+    match /workflow_templates/{templateId} {
+      allow get: if isSignedIn() && isValidId(templateId);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(templateId) && isValidWorkflowTemplate(incoming());
+      allow update: if isAdmin() && isValidId(templateId) && isValidWorkflowTemplate(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(templateId);
+    }
+  }
+}

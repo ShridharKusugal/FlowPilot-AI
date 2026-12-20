@@ -1,0 +1,6 @@
+{
+  "name": "FlowPilot AI",
+  "description": "Autonomous business workflow intelligence platform. From business intent to policy-compliant, auditable execution with human approvals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

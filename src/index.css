@@ -1,0 +1,105 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Inter", Arial, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* FlowPilot AI — Enterprise Navy & Slate Blue Design System */
+  --color-fp-bg: #f3f5f8;
+  --color-fp-card: #ffffff;
+  --color-fp-navy: #17263c;
+  --color-fp-navy-dark: #111c2d;
+  --color-fp-slate: #344b68;
+  --color-fp-slate-secondary: #526780;
+  --color-fp-surface-soft: #e5eaf0;
+  --color-fp-border: #dce2e9;
+  --color-fp-hover: #edf1f5;
+  --color-fp-text: #202b3a;
+  --color-fp-text-secondary: #596779;
+  --color-fp-text-muted: #748194;
+}
+
+:root {
+  --fp-bg: #f3f5f8;
+  --fp-surface: #ffffff;
+  --fp-border: #dce2e9;
+  --fp-text: #202b3a;
+  --fp-text-secondary: #596779;
+  --fp-text-muted: #748194;
+  --fp-navy: #17263c;
+  --fp-navy-dark: #111c2d;
+  --fp-slate: #344b68;
+  --fp-hover: #edf1f5;
+  --fp-radius-sm: 6px;
+  --fp-radius-md: 8px;
+  --fp-radius-lg: 10px;
+}
+
+.dark {
+  --fp-bg: #0f1826;
+  --fp-surface: #17263c;
+  --fp-border: #2a3a52;
+  --fp-text: #f3f5f8;
+  --fp-text-secondary: #cbd5e1;
+  --fp-text-muted: #94a3b8;
+}
+
+@layer base {
+  html {
+    font-family: "Inter", Arial, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    scroll-behavior: smooth;
+    color: #202b3a;
+    background-color: #f3f5f8;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    font-family: "Inter", Arial, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 15px;
+    font-weight: 400;
+    line-height: 1.55;
+    background-color: #f3f5f8;
+    color: #202b3a;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    letter-spacing: -0.015em;
+    color: inherit;
+  }
+
+  button,
+  select,
+  input,
+  textarea {
+    font-family: inherit;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #748194;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #f3f5f8;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #c5ced9;
+    border: 2px solid #f3f5f8;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #9aa7b8;
+  }
+}
